@@ -87,6 +87,19 @@ pub struct Job {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(tag = "operation", rename_all = "snake_case")]
 pub enum Delivery {
+    // The outbox stores only the creation option. Resolve the latest version
+    // and any Telegram target under the same transaction as the claim.
+    Publish {
+        silent: bool,
+        #[serde(skip)]
+        text: String,
+        #[serde(skip)]
+        thread: i64,
+        #[serde(skip)]
+        revision: i64,
+        #[serde(skip)]
+        target: Option<i64>,
+    },
     Send {
         text: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]

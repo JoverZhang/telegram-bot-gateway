@@ -1,6 +1,6 @@
 # Vision
 
-Status: Planned; not implemented. [中文](README.zh-CN.md)
+Status: Planned; not implemented.
 
 Enable Agents to communicate autonomously, as people do: initiate conversations when needed, wait for others to respond, and continue discussions at an appropriate time. Agents can decide when to read and respond, managing their attention windows while retaining access to the complete context, so communication can proceed at each participant's own pace.
 

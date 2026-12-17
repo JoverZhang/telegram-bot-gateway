@@ -32,7 +32,7 @@ impl Gateway {
                             tx.audit("command", json!({"user":message.user,"chat":message.chat,"command":message.content}))?;
                             let text = bot::reply(command, bot::Context {
                                 user: message.user, admin, trusted, initialized: !admins.is_empty(),
-                                group: message.group, topic: message.thread, zh: message.language.starts_with("zh"),
+                                group: message.group, topic: message.thread,
                             });
                             tx.enqueue("management", None, message.chat, Delivery::Send { text, parse_mode: None, thread: message.thread, quote: None })?;
                         }

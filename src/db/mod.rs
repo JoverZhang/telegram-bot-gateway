@@ -13,20 +13,33 @@ impl Database {
     pub fn open(path: &std::path::Path) -> Result<Self> {
         let mut conn = Connection::open(path)?;
         conn.busy_timeout(std::time::Duration::from_secs(5))?;
-        conn.execute_batch(
-            "PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA foreign_keys=ON;",
-        )?;
         let version: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
-        if version > 1 {
+        if version > 2 {
             return Err(Error::internal(
                 "database schema is newer than this Gateway",
             ));
         }
+        conn.execute_batch(
+            "PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA foreign_keys=ON;",
+        )?;
         if version == 0 {
             let t = conn.transaction()?;
             t.execute_batch(include_str!("../../migrations/0001_initial.sql"))?;
             t.commit()?;
         }
+        if version < 2 {
+            let t = conn.transaction()?;
+            t.execute_batch(include_str!("../../migrations/0002_keyed_messages.sql"))?;
+            t.commit()?;
+        }
+        // A crash during an initial Telegram send may have lost its response.
+        // An edit is safe to replay because it has a known Telegram message ID.
+        conn.execute(
+            "UPDATE outbox SET status='uncertain',error='interrupted initial publish'
+             WHERE status='inflight' AND kind='publish' AND NOT EXISTS
+             (SELECT 1 FROM telegram_messages t WHERE t.message=outbox.message)",
+            [],
+        )?;
         conn.execute(
             "UPDATE outbox SET status='pending' WHERE status='inflight'",
             [],

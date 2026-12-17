@@ -62,7 +62,7 @@ def run(root, tmp, env, topic, api, telegram, eventually, report):
     agent = binding("session-one")
     messages = api("history", agent=agent, topic=topic)["messages"]
     delivered = next(m for m in messages if m["msg_id"] == first["msg_id"])
-    expected = f"**Codex 本轮完成**\n项目：example\n#{agent}\n\n{answer}"
+    expected = f"**Codex turn complete**\nProject: example\n#{agent}\n\n{answer}"
     assert delivered["content"] == expected, (
         "Notification is missing title/project/Agent tag"
     )
@@ -73,7 +73,7 @@ def run(root, tmp, env, topic, api, telegram, eventually, report):
         )
     )
     assert rendered["parse_mode"] == "HTML"
-    assert rendered["text"].startswith("<b>Codex 本轮完成</b>\n项目：example\n#")
+    assert rendered["text"].startswith("<b>Codex turn complete</b>\nProject: example\n#")
     assert "Completed <b>successfully</b>." in rendered["text"]
     assert "• Added tests" in rendered["text"]
     assert "<pre>" not in rendered["text"]
@@ -114,8 +114,8 @@ def run(root, tmp, env, topic, api, telegram, eventually, report):
             None,
         )
     )["text"]
-    assert preview.startswith("<b>Codex 本轮完成</b>\n项目：example\n#")
-    assert preview.endswith("\n\n…（已截断）") and "\ufffd" not in preview
+    assert preview.startswith("<b>Codex turn complete</b>\nProject: example\n#")
+    assert preview.endswith("\n\n… (truncated)") and "\ufffd" not in preview
     assert len(preview.encode("utf-16-le")) // 2 <= 4096
 
     rich_answer = (
@@ -152,9 +152,9 @@ def run(root, tmp, env, topic, api, telegram, eventually, report):
             None,
         )
     )
-    assert escaped.startswith("<b>Codex 本轮完成</b>\n项目：example\n#")
+    assert escaped.startswith("<b>Codex turn complete</b>\nProject: example\n#")
     assert f"#{agent}" in escaped
-    assert escaped.endswith("…（已截断）")
+    assert escaped.endswith("… (truncated)")
     assert len(escaped.encode("utf-16-le")) // 2 <= 4096
 
     # Reject empty rendered content before creating an undeliverable outbox row.
@@ -208,7 +208,7 @@ def run(root, tmp, env, topic, api, telegram, eventually, report):
     hook(cwd=str(worktree), last_assistant_message="Worktree identity verified.")
     eventually(
         lambda: any(
-            "项目：sample_project" in item.get("text", "")
+            "Project: sample_project" in item.get("text", "")
             and "Worktree identity verified." in item["text"]
             for item in telegram.sends
         )

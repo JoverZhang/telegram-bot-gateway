@@ -22,7 +22,6 @@ pub(crate) struct Message {
     pub title: String,
     pub group: bool,
     pub user: i64,
-    pub language: String,
     pub thread: Option<i64>,
     pub date: i64,
     pub content: String,
@@ -111,10 +110,6 @@ impl Update {
                     title: message["chat"]["title"].as_str().unwrap_or("Group").into(),
                     group: message["chat"]["type"].as_str() != Some("private"),
                     user,
-                    language: message["from"]["language_code"]
-                        .as_str()
-                        .unwrap_or("")
-                        .into(),
                     thread: message["message_thread_id"].as_i64(),
                     date: required_id(message, "date")?.saturating_mul(1000),
                     quote: message["reply_to_message"]["message_id"].as_i64(),

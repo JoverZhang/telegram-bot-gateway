@@ -21,6 +21,9 @@ pub enum Command {
     #[command(subcommand)]
     Agent(Agent),
     Whoami,
+    /// Create or update a stable, Agent-owned text message.
+    #[command(subcommand)]
+    Message(MessageCommand),
     #[command(subcommand)]
     Group(Group),
     #[command(subcommand)]
@@ -79,6 +82,24 @@ pub enum Command {
         topic: Option<String>,
         #[arg(long)]
         timeout: Option<u64>,
+    },
+}
+#[derive(Debug, Clone, Subcommand, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+pub enum MessageCommand {
+    List {
+        topic: String,
+    },
+    Put {
+        topic: String,
+        #[arg(long)]
+        key: String,
+        /// Plain text or - to read UTF-8 from stdin.
+        content: String,
+        /// Send silently on first publication.
+        #[arg(long)]
+        #[serde(default)]
+        silent: bool,
     },
 }
 #[derive(Debug, Clone, Subcommand, Serialize, Deserialize)]
@@ -177,7 +198,8 @@ impl Request {
     pub fn wire(&self) -> (String, Value) {
         let value = serde_json::to_value(&self.command).expect("command serialization");
         let (first, value) = untag(value);
-        let (route, mut body) = if matches!(first.as_str(), "agent" | "topic" | "group") {
+        let (route, mut body) = if matches!(first.as_str(), "agent" | "topic" | "group" | "message")
+        {
             let (second, body) = untag(value);
             (format!("{first}/{second}"), body)
         } else {

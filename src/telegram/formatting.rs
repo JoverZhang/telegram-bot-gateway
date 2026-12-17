@@ -4,7 +4,7 @@ use crate::model::{Error, Result};
 use pulldown_cmark::{CodeBlockKind, Event, Options, Parser, Tag, TagEnd};
 
 const LIMIT: usize = 4096;
-const TRUNCATED: &str = "\n\n…（已截断）";
+const TRUNCATED: &str = "\n\n… (truncated)";
 
 pub(crate) fn message(
     agent: &str,

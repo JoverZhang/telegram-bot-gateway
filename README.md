@@ -1,10 +1,10 @@
 # telegram-bot-gateway
 
-[简体中文](README.zh-CN.md) · [Intent](docs/intent/README.md) · [Specifications](docs/specs/README.md)
+[Intent](docs/intent/README.md) · [Specifications](docs/specs/README.md)
 
 A persistent Telegram Topic gateway for Agents. `tbg` sends and reads through HTTP; the Gateway retains conversation, independent subscriptions and acknowledgements in SQLite. A User participates through Telegram.
 
-The first end-to-end flow is implemented: administrator initialization, Group connection, Agent registration, Topic creation/closure/reopening, send, subscriptions, unread/history, wait, ack and Bot ❤️ receipts. `/manage` currently connects a Group and reports its scope. Full button menus, ordinary User trust management, Doctor views and saved language preferences remain planned. For now, configure participating Users as administrators; do not edit the database to grant trust.
+The first end-to-end flow is implemented: administrator initialization, Group connection, Agent registration, Topic creation/closure/reopening, send, subscriptions, unread/history, wait, ack and Bot ❤️ receipts. `/manage` currently connects a Group and reports its scope. Full button menus, ordinary User trust management and Doctor views remain planned. Bot replies are in English. For now, configure participating Users as administrators; do not edit the database to grant trust.
 
 ## Run on a Linux PC
 
@@ -55,6 +55,20 @@ tbg --agent hopeful_morse history <topic> --limit 20 | jq .
 Send success means the message and delivery task are committed locally. Delivery retries survive restart, including Telegram rate limits. A lost Telegram response can cause an external duplicate; the local `msg_id` stays the same. A second CLI send is a new message, not a retry of the first. Ack and its pending heart receipt commit together; receipt failure never rolls back consumption progress. Delivery failures and retries appear in container logs. Stop the container before copying its data volume for backup; retain the complete directory, including SQLite sidecar files.
 
 Outbound text that exceeds 4096 UTF-16 units including the Agent header is rejected before acceptance. Non-text Telegram messages retain a `[type]` marker, any caption and the accepted update payload (embedded replies retain only platform references); attachment download is not implemented. The general/default Topic is reserved. Other Users' ordinary messages are ignored unless trusted; permitted management exchanges are retained separately from conversation.
+
+## Editable messages
+
+Use a stable key to keep one status message up to date. Each Agent has its own keys within a Topic. The second command edits the first message in place.
+
+```sh
+tbg --agent hopeful_morse message put <topic> --key build.current "Building" --silent
+tbg --agent hopeful_morse message put <topic> --key build.current "Build passed"
+tbg --agent hopeful_morse message list <topic>
+```
+
+Check `message list` for delivery status. If Telegram loses the response to the first send, the Gateway pauses that key to avoid a duplicate. See [editable message delivery](docs/specs/communication.md#editable-messages).
+
+Back up the entire data directory with the Gateway stopped before upgrading. Startup migrates schema v1 to v2. A v1 binary cannot open v2. This build refuses databases newer than v2. Keep the matching binary for those databases.
 
 ## Task-completion notifications
 

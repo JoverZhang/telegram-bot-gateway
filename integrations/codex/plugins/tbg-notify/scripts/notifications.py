@@ -191,7 +191,7 @@ def format_notification(agent, project, content):
     project = " ".join(project.splitlines())[:120]
     project = re.sub(r"([\\`*_{}\[\]()#+.!<>|~-])", r"\\\1", project)
     # Stop events currently expose no session title; use the agreed fallback.
-    return f"**Codex 本轮完成**\n项目：{project}\n#{agent}\n\n{content}"
+    return f"**Codex turn complete**\nProject: {project}\n#{agent}\n\n{content}"
 
 
 def send_turn_notification(session_id, content, agent, config, deadline):

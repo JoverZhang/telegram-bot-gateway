@@ -1,7 +1,5 @@
 # Codex notifications
 
-[中文](README.zh-CN.md)
-
 A native Codex plugin sends the final response through `tbg` when a main-session turn stops. It does not read Telegram replies, wake an Agent, report subagents, or claim the entire task is complete. Claude integration is not included.
 
 ## Install and verify
@@ -34,8 +32,8 @@ Each Codex `session_id` gets an automatically registered Agent on first use. Lat
 The notification is sent as Markdown and rendered in Telegram:
 
 ```markdown
-**Codex 本轮完成**
-项目：telegram-bot-gateway
+**Codex turn complete**
+Project: telegram-bot-gateway
 #agent_2f82684127a1
 
 Completed **successfully**.
@@ -44,9 +42,9 @@ Completed **successfully**.
 - Updated docs
 ```
 
-The body comes from the Stop event's `last_assistant_message`. Stop currently exposes no session title, so the heading is `Codex 本轮完成`. The project is the original Git repository name, including from linked worktrees; if Git lookup fails, the working directory name is used. The Session's Agent appears as a hashtag, with no duplicate Agent header. A missing, null or blank final response produces `Codex turn finished (no final response).`
+The body comes from the Stop event's `last_assistant_message`. Stop currently exposes no session title, so the heading is `Codex turn complete`. The project is the original Git repository name, including from linked worktrees; if Git lookup fails, the working directory name is used. The Session's Agent appears as a hashtag, with no duplicate Agent header. A missing, null or blank final response produces `Codex turn finished (no final response).`
 
-The plugin pipes content through stdin using `send <topic> - --format markdown --no-header`. Gateway converts Markdown to safe Telegram HTML: bold, italics, links, inline code and fenced code blocks are rendered; raw HTML is escaped. Quotes use a text prefix, and inline code inside a style or link retains that surrounding style. History preserves the full original Markdown. If the rendered preview exceeds Telegram's limit, only the preview is clipped, with `…（已截断）`; headers remain first and HTML stays balanced. The limit counts serialized HTML conservatively in UTF-16 units, so a heavily formatted message may be clipped earlier than plain text. Ordinary plain-text sends still reject oversized messages.
+The plugin pipes content through stdin using `send <topic> - --format markdown --no-header`. Gateway converts Markdown to safe Telegram HTML: bold, italics, links, inline code and fenced code blocks are rendered; raw HTML is escaped. Quotes use a text prefix, and inline code inside a style or link retains that surrounding style. History preserves the full original Markdown. If the rendered preview exceeds Telegram's limit, only the preview is clipped, with `… (truncated)`; headers remain first and HTML stays balanced. The limit counts serialized HTML conservatively in UTF-16 units, so a heavily formatted message may be clipped earlier than plain text. Ordinary plain-text sends still reject oversized messages.
 
 One Stop invocation sends one notification; replayed events can produce duplicates. Registration with an unknown outcome may leave an unused Agent. There is no exactly-once guarantee, automatic send retry or local offline queue.
 

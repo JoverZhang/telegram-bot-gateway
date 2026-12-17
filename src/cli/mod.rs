@@ -12,7 +12,9 @@ struct Args {
 }
 pub async fn run() -> std::result::Result<(), String> {
     let mut a = Args::parse();
-    if let crate::contract::Command::Send { content, .. } = &mut a.command
+    use crate::contract::{Command, MessageCommand};
+    if let Command::Send { content, .. } | Command::Message(MessageCommand::Put { content, .. }) =
+        &mut a.command
         && content == "-"
     {
         use std::io::Read;

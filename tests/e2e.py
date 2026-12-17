@@ -17,6 +17,8 @@ class Telegram(http.server.BaseHTTPRequestHandler):
     faults = collections.deque()
     mid = 100
     tid = 10
+    held = threading.Event()
+    resume = threading.Event()
 
     def log_message(self, *args):
         pass
@@ -78,6 +80,9 @@ class Telegram(http.server.BaseHTTPRequestHandler):
                         "date": int(time.time()),
                         "chat": {"id": body["chat_id"]},
                     }
+                    if mode == "hold":
+                        self.held.set()
+                        assert self.resume.wait(8)
                     if mode == "lost":
                         self.close_connection = True
                         return
@@ -190,7 +195,7 @@ def main():
             msg = {
                 "message_id": mid,
                 "date": int(time.time()),
-                "from": {"id": 123},
+                "from": {"id": 123, "language_code": "zh"},
                 "chat": {
                     "id": -100,
                     "type": "supergroup",
@@ -209,7 +214,8 @@ def main():
             update(0, 1000, "/whoami")
             eventually(
                 lambda: any(
-                    "user_id: 123" in item.get("text", "") for item in Telegram.sends
+                    "user_id: 123\nIdentity: untrusted" in item.get("text", "")
+                    for item in Telegram.sends
                 )
             )
             stop()
@@ -654,11 +660,11 @@ def main():
                 for method, body in Telegram.calls[call_start:]
                 if method == "getUpdates"
             )
-            update(50, 50, "/home/mira/project is the workspace", thread)
+            update(50, 50, "/workspace/example is the workspace", thread)
             eventually(lambda: received(50))
             assert (
                 api("history", agent="alpha", topic=topic)["messages"][0]["content"]
-                == "/home/mira/project is the workspace"
+                == "/workspace/example is the workspace"
             )
             assert (
                 sum(
@@ -670,6 +676,8 @@ def main():
             results.append(
                 "empty startup polls preserve reset offset; slash-prefixed conversation is retained"
             )
+            from editable_messages_e2e import run as verify_edits
+            results.extend(verify_edits(api, cli, topic, Telegram, eventually, stop, start))
             from codex_plugin_e2e import run as verify_codex_plugin
             results.extend(verify_codex_plugin(ROOT, tmp, env, topic, api, Telegram, eventually, REPORT))
         finally:

@@ -1,4 +1,5 @@
 use super::*;
+use crate::contract::MessageCommand;
 use crate::model::{Delivery, msg_id, now, parse_msg};
 
 impl Gateway {
@@ -6,6 +7,7 @@ impl Gateway {
         let write = !matches!(
             command,
             Command::Whoami
+                | Command::Message(MessageCommand::List { .. })
                 | Command::Subscriptions
                 | Command::History { .. }
                 | Command::Unread { .. }
@@ -13,6 +15,37 @@ impl Gateway {
         self.db
             .run(write, move |tx| {
                 let result = match command {
+                    Command::Message(MessageCommand::List { topic }) => {
+                        tx.topic(&topic)?;
+                        Response::Bindings {
+                            bindings: tx.bindings(&agent, &topic)?,
+                        }
+                    }
+                    Command::Message(MessageCommand::Put {
+                        topic,
+                        key,
+                        content,
+                        silent,
+                    }) => {
+                        if key.is_empty()
+                            || key.len() > 128
+                            || !key
+                                .bytes()
+                                .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
+                        {
+                            return Err(Error::bad("invalid message key"));
+                        }
+                        if content.trim().is_empty() {
+                            return Err(Error::bad("empty message"));
+                        }
+                        let destination = tx.topic(&topic)?;
+                        if destination.closed || !destination.available {
+                            return Err(Error::conflict("Topic is closed or Group is unavailable"));
+                        }
+                        crate::telegram::formatting::message(&agent, &content, None, true)?;
+                        let id = tx.put_message(&agent, &destination, &key, &content, silent)?;
+                        Response::Sent { msg_id: msg_id(id) }
+                    }
                     Command::Whoami => Response::Identity {
                         name: agent.clone(),
                     },

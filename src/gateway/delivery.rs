@@ -39,6 +39,21 @@ impl Gateway {
                                     }
                                 }
                             }
+                            Delivery::Publish {
+                                text,
+                                thread,
+                                revision,
+                                target,
+                                ..
+                            } => {
+                                if topic.closed || !topic.available {
+                                    defer(tx, &job, "Topic closed or Group unavailable")?;
+                                    continue;
+                                }
+                                *thread = topic.thread;
+                                (*text, *revision) = tx.publication(message)?;
+                                *target = tx.platform_message(message, job.chat)?;
+                            }
                             Delivery::Heart { target } => {
                                 *target = tx.platform_message(message, job.chat)?;
                                 if target.is_none() {
@@ -66,9 +81,27 @@ impl Gateway {
                     if let (Some(message), Some(platform_id)) = (job.message, platform_id) {
                         tx.map(job.chat, platform_id, message)?;
                     }
+                    if let Delivery::Publish { revision, .. } = &job.payload {
+                        return tx.published(&job, *revision);
+                    }
                     tx.completed(&job)
                 }
                 Err(e) => {
+                    if let Delivery::Publish { target, .. } = &job.payload {
+                        let state = if target.is_none()
+                            && (e.code == 0 || e.code >= 500 || e.code == 408)
+                        {
+                            Some("uncertain")
+                        } else if (400..500).contains(&e.code) && !matches!(e.code, 429 | 408) {
+                            Some("rejected")
+                        } else {
+                            None
+                        };
+                        if let Some(state) = state {
+                            eprintln!("publication {} {state}: {}", job.id, e.detail);
+                            return tx.pause_publish(&job, state, &e.detail);
+                        }
+                    }
                     let blocked = (400..500).contains(&e.code) && e.code != 429;
                     let delay = if blocked {
                         60

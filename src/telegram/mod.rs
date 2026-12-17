@@ -127,6 +127,38 @@ impl TelegramClient {
                     Failure::invalid("missing message identifier; delivery outcome unknown")
                 })
             }
+            Delivery::Publish {
+                text,
+                thread,
+                silent,
+                target,
+                ..
+            } => {
+                let mut body =
+                    json!({"chat_id":chat,"text":text,"link_preview_options":{"is_disabled":true}});
+                if let Some(id) = target {
+                    body["message_id"] = json!(id);
+                    match self.call("editMessageText", body).await {
+                        Err(e)
+                            if e.code == 400
+                                && e.detail
+                                    .to_ascii_lowercase()
+                                    .contains("message is not modified") => {}
+                        result => {
+                            result?;
+                        }
+                    }
+                    return Ok(None);
+                }
+                body["message_thread_id"] = json!(thread);
+                body["disable_notification"] = json!(silent);
+                let result = self.call("sendMessage", body).await?;
+                result["message_id"]
+                    .as_i64()
+                    .filter(|id| *id > 0)
+                    .map(Some)
+                    .ok_or_else(|| Failure::invalid("missing published message identifier"))
+            }
             Delivery::Heart { target } => {
                 let target = target.ok_or_else(|| Failure::invalid("missing receipt target"))?;
                 self.call("setMessageReaction", json!({"chat_id":chat,"message_id":target,"reaction":[{"type":"emoji","emoji":"❤"}]})).await?;

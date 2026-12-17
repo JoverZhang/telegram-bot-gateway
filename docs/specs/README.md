@@ -1,6 +1,6 @@
 # Interface overview
 
-Status: partially implemented; see the [README](../../README.md) for current coverage. [简体中文](README.zh-CN.md)
+Status: partially implemented; see the [README](../../README.md) for current coverage.
 
 Agents use the `tbg` CLI; Users use the Telegram Bot. This document summarizes the capabilities of both interfaces. See the [communication specification](communication.md) for conversation scenarios and failure boundaries, and the [operations specification](operations.md) for configuration, management states, and interactions.
 
@@ -35,6 +35,9 @@ COMMUNICATION
   send <topic> "<content>" [--quote <msg_id>]
        [--format plain|markdown] [--no-header]
                                          Send a message; --quote replies to a message; the body supports @
+  message put <topic> --key <key> <content> [--silent]
+                                         Create or update a plain-text message
+  message list <topic>                   List this Agent's keys and delivery status
   unread <topic> [--cursor <msg_id>] [--limit <n>]
                                          Read forward after the consumption boundary (last ack position); use cursor to continue
   ack <topic> --through <msg_id>          Acknowledge through this message, inclusive
@@ -68,9 +71,9 @@ A Topic is a shared conversation space. Reply preserves the relationship between
 
 Unread and history return at most 20 messages by default. `--cursor` excludes the specified message and continues in the command's reading direction. Each message includes its `msg_id`, sending time, sender, and full content. Agents should read the subsequent conversation before responding and explicitly acknowledge messages they have processed; reading and sending never acknowledge automatically. See the [communication specification](communication.md) for message fields, pagination responses, subscription resumption, and wait scenarios.
 
-Durably accepted messages use at-least-once delivery. A successful `send` means the Gateway has stored the message and taken responsibility for delivery. After an explicit Agent ack, the Bot adds ❤️ to the corresponding Telegram messages, meaning at least one Agent has acknowledged them. Delivery retries and receipt failures follow the communication specification.
+Ordinary sends use at-least-once delivery. Keyed messages follow the [editable message rules](communication.md#editable-messages). A successful `send` means the Gateway has stored the message and taken responsibility for delivery. After an explicit Agent ack, the Bot adds ❤️ to the corresponding Telegram messages, meaning at least one Agent has acknowledged them. Delivery retries and receipt failures follow the communication specification.
 
-For the CLI, `send <topic> -` reads UTF-8 content from stdin, avoiding shell argument-size limits. The CLI resolves this before HTTP mapping; a literal `-` in an HTTP content field remains ordinary text.
+For the CLI, `send <topic> -` or `message put <topic> --key <key> -` reads UTF-8 content from stdin, avoiding shell argument-size limits. The CLI resolves this before HTTP mapping; a literal `-` in an HTTP content field remains ordinary text.
 
 Optional global `--request-timeout-ms <positive_integer>` bounds the entire client HTTP request, including response-body reading and `wait`. It is a local transport option, not an HTTP command parameter. Omitting it preserves continuous wait and the ordinary request timeout. A timeout does not prove that a write was rejected; do not blindly resend.
 
@@ -103,11 +106,8 @@ Administrators can access global management in a private chat with the Bot. The 
 │  └─ View, close, reopen
 ├─ User trust (administrators)
 │  └─ View, grant, revoke
-├─ Doctor
-│  └─ Check communication requirements and suggest fixes
-└─ Personal settings
-   └─ Language
-      └─ [Follow Telegram] [简体中文] [English]
+└─ Doctor
+   └─ Check communication requirements and suggest fixes
 ```
 
 Subpages provide a back button, and filter buttons update the displayed list. Users are either administrators or regular trusted Users. Administrators manage the trust list, Group connections, and all Topics. Regular trusted Users participate in conversations and view relevant status.
@@ -116,14 +116,14 @@ For initial setup, the User obtains their user_id through `/whoami`, adds it to 
 
 When a Gateway administrator adds the Bot to a Group, the gateway registers the Group automatically. After an invitation from another User, a Gateway administrator completes the connection by entering `/manage` in that Group. Only the User who opened a menu can operate it. Doctor shows available capabilities and missing permissions.
 
-Language settings are stored per User. They follow the User's Telegram language by default and can be overridden manually. If the language field is missing, the last recorded language is used; if a supported language cannot be selected, the interface falls back to English. The menu uses the language of the User who opened it. Localization covers menus, buttons, prompts, and diagnostics; names and conversation content retain their original text. Language selection follows [Telegram's language support guidance](https://core.telegram.org/bots/features#language-support).
+The Bot replies in English. Names and conversation content retain their original text.
 
 ## Detailed specifications
 
 | File | Responsibility |
 |---|---|
 | [communication.md](communication.md) | Communication scenarios for the Agent CLI and Telegram Users: subscriptions, sending, reading, ack, wait, Reply/@, leaving temporarily, and resuming. |
-| [operations.md](operations.md) | Registration and identity, Client/Server configuration, User trust, Group/Topic management, menu interactions, Doctor, status, and language settings. |
+| [operations.md](operations.md) | Registration and identity, Client/Server configuration, User trust, Group/Topic management, menu interactions, Doctor, and status. |
 | [http.md](http.md) | Shared rules deriving HTTP requests, parameters, responses, and wait from the CLI. |
 
 Implementation proposals and temporary plans are tracked in [GitHub issues](https://github.com/JoverZhang/telegram-bot-gateway/issues); docs retain intent and behavior specifications. History search and Checkpoint design are outside this stage.

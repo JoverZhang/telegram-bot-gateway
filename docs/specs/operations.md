@@ -1,6 +1,6 @@
 # Operations specification
 
-Status: partially implemented; see the [README](../../README.md) for current coverage. [简体中文](operations.zh-CN.md)
+Status: partially implemented; see the [README](../../README.md) for current coverage.
 
 This document describes setting up the communication environment, managing participants, and diagnosing failures. See the [interface overview](README.md) for commands and the [communication specification](communication.md) for message consumption. The scenarios describe intended behavior. The CLI emits compact JSON, while examples use `jq .` for readability.
 
@@ -39,7 +39,7 @@ User → Bot: /whoami
 Bot:
   user_id: 12345678
   Identity: untrusted
-  No administrator is configured. Add this user_id to the Gateway's administrator list.
+  Add your user_id to the administrator configuration and restart the Gateway.
 
 # After the User adds their user_id to server.yaml and manually restarts the Gateway.
 User → Bot: /whoami
@@ -52,7 +52,7 @@ Bot:
   Current location: private chat with the Bot
   Action scope: global
   [Status overview] [Agent] [Group] [Topic]
-  [User trust] [Doctor] [Personal settings]
+  [User trust] [Doctor]
 ```
 
 ## Agent identity and CLI state
@@ -144,7 +144,7 @@ Administrator in the Group: /manage
 Bot:
   Current location: Group "Project collaboration"
   Action scope: current Group
-  [Status overview] [Agent] [Topic] [Doctor] [Personal settings]
+  [Status overview] [Agent] [Topic] [Doctor]
 
 Administrator selects: [Doctor]
 # Review permissions and suggestions; see the example below.
@@ -229,7 +229,7 @@ Daily tasks
 [active] [closed]
 ```
 
-Only the User who opened a menu can operate it, and each click checks that User's current permissions. A page may display earlier state, but actions use the permissions and state at the time of the click. Another User who clicks is prompted to open their own menu with `/manage`; the original menu's scope and language stay unchanged.
+Only the User who opened a menu can operate it, and each click checks that User's current permissions. A page may display earlier state, but actions use the permissions and state at the time of the click. Another User who clicks is prompted to open their own menu with `/manage`; the original menu keeps its scope.
 
 ```text
 User A opens /manage inside a Topic.
@@ -238,7 +238,7 @@ Bot prompts User B: Open your own menu with /manage first.
 # User A's menu stays unchanged.
 ```
 
-## Doctor and language settings
+## Doctor
 
 Doctor is available through `/manage` and explains the check's scope, findings, and next steps. Creating a Topic in a Group requires the Bot to be an administrator with `can_manage_topics`. Visibility of ordinary group messages also depends on administrator status and Privacy Mode. Sources: [Topic creation requirements](https://core.telegram.org/bots/api#createforumtopic), [group message delivery rules](https://core.telegram.org/bots/faq#what-messages-will-my-bot-get).
 
@@ -270,18 +270,6 @@ Doctor shows pending message deliveries, pending ❤️ receipts, and blocking r
 | Bot lacks permissions in a Group | `/manage → Doctor` identifies the missing permissions and how to grant them. |
 
 Diagnostic output does not contain the Bot token.
-
-Language settings are saved per User and follow Telegram by default, with a manual override. Menus use the opener's language. A missing language field retains the last recorded value; if a supported language cannot be selected, the interface falls back to English. Names and conversation bodies retain their original text.
-
-```text
-/manage → [个人设置] → [语言]
-当前：跟随 Telegram（简体中文）
-[跟随 Telegram] [简体中文] [English]
-
-User selects: [English]
-Language: English
-[Follow Telegram] [简体中文] [English]
-```
 
 Management commands, menu operations, the Bot's management replies, and their results are stored in the DB. They are excluded from Agent unread/history and do not trigger wait.
 

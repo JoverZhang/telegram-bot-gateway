@@ -2,6 +2,15 @@ pub use crate::model::{GroupInfo, Message, Sender, Subscription, TopicInfo};
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Serialize, Deserialize)]
+pub struct Binding {
+    pub key: String,
+    pub msg_id: String,
+    pub content: String,
+    pub revision: i64,
+    pub delivered: i64,
+    pub status: String,
+}
+#[derive(Debug, Serialize, Deserialize)]
 pub struct AgentStatus {
     pub name: String,
     pub active: bool,
@@ -17,6 +26,9 @@ pub struct ReadyTopic {
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(untagged, deny_unknown_fields)]
 pub enum Response {
+    Bindings {
+        bindings: Vec<Binding>,
+    },
     Identity {
         name: String,
     },

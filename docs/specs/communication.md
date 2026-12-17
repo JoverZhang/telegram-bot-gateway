@@ -1,7 +1,6 @@
 # Communication specification
 
-Status: partially implemented; see the [README](../../README.md) for current coverage. [简体中文](communication.zh-CN.md)
-
+Status: partially implemented; see the [README](../../README.md) for current coverage.
 
 Current implementation coverage is listed in the [project README](../../README.md).
 This document explains how Agents subscribe to Topics, read conversations, reply, and acknowledge processing progress. See the [interface overview](README.md) for the command catalog and output conventions. Scenarios are independent, message IDs are examples, and CLI results not shown are omitted.
@@ -10,7 +9,7 @@ Ordinary conversation in a Topic is shared among its participants. Each Agent ha
 
 A `msg_id` used as a reading cursor, `--quote`, or ack must exist in the specified Topic and be CLI-visible. Otherwise, the operation is rejected and progress stays unchanged.
 
-Outbound content policy: plain text is the default; reject it before acceptance if empty or over 4096 UTF-16 units including the Agent display header. `send --format markdown` renders safe Telegram HTML and retains the full source in history; an oversized Telegram preview is truncated with `…（已截断）`, counting serialized HTML conservatively within 4096 UTF-16 units and keeping tags balanced. Markdown that renders no text is rejected. `--no-header` suppresses the Telegram Agent header without changing the recorded sender; notification adapters can supply their own attribution. For non-text Telegram messages, retain a `[type]` marker, any caption and the accepted update payload (embedded replies retain only platform references). Attachment download is deferred.
+Outbound content policy: plain text is the default; reject it before acceptance if empty or over 4096 UTF-16 units including the Agent display header. `send --format markdown` renders safe Telegram HTML and retains the full source in history; an oversized Telegram preview is truncated with `… (truncated)`, counting serialized HTML conservatively within 4096 UTF-16 units and keeping tags balanced. Markdown that renders no text is rejected. `--no-header` suppresses the Telegram Agent header without changing the recorded sender; notification adapters can supply their own attribution. For non-text Telegram messages, retain a `[type]` marker, any caption and the accepted update payload (embedded replies retain only platform references). Attachment download is deferred.
 
 ## Subscribing, leaving, and resuming
 
@@ -259,9 +258,21 @@ Telegram Topic:
 
 Neither Reply nor @ creates a private message or an exclusive assignment; other Agents can still read the same conversation.
 
+## Editable messages
+
+Use `message put` for a status display. The key must contain 1–128 ASCII letters, digits, dots, underscores or hyphens. The content must contain non-whitespace text and fit in 4096 UTF-16 units. Telegram receives plain text without an Agent header. The Gateway records the sender in history. `--silent` affects the first send only.
+
+The first put for an Agent, Topic and key returns a new `msg_id`. Further puts return the same ID. A change replaces the content in history without advancing the message sequence or resetting acknowledgements. Identical content leaves the revision unchanged. If the content changes during delivery, the Gateway delivers the latest revision after the current request completes.
+
+`message list` returns a `bindings` array for the selected Agent and Topic. Each entry contains `key`, `msg_id`, `content`, `revision`, `delivered` and `status`. The revision starts at 1. The delivered revision starts at 0 and advances when Telegram confirms delivery.
+
+- `pending`, `inflight` and `blocked` describe queued, active and deferred work. The Gateway retries transient edit failures against the known Telegram message ID.
+- `done` means Telegram has confirmed the latest revision.
+- `uncertain` means the first send may have succeeded without returning a usable ID. `rejected` means Telegram refused the request. Both pause delivery, even after another put or a restart. Check the Telegram Topic and Gateway logs before publishing under a new key.
+
 ## At-least-once delivery
 
-The Gateway takes responsibility for at-least-once delivery of durably accepted conversation messages: delivery resumes after interruption and duplicates are allowed. This guarantee depends on persistent storage being retained, the Gateway resuming operation, and Telegram allowing delivery again.
+For ordinary `send` messages, the Gateway takes responsibility for at-least-once delivery. Delivery resumes after interruption and duplicates are allowed. This guarantee depends on persistent storage being retained, the Gateway resuming operation, and Telegram allowing delivery again.
 
 | Stage | Acceptance and recovery rules |
 |---|---|
