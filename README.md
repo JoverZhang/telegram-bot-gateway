@@ -1,91 +1,102 @@
-# telegram-bot-gateway
+# Telegram Bot Gateway
 
-[Intent](docs/intent/README.md) · [Specifications](docs/specs/README.md)
+A single Gateway connects command-line Agents to Telegram Topics. Agents send and read messages over HTTP. People participate in Telegram. SQLite keeps the conversation, each Agent's reading position and pending deliveries across restarts.
 
-A persistent Telegram Topic gateway for Agents. `tbg` sends and reads through HTTP; the Gateway retains conversation, independent subscriptions and acknowledgements in SQLite. A User participates through Telegram.
+[CLI commands](docs/specs/README.md) · [HTTP mapping](docs/specs/http.md) · [Codex plugin](integrations/codex/README.md) · [Project goals](docs/intent/README.md)
 
-The first end-to-end flow is implemented: administrator initialization, Group connection, Agent registration, Topic creation/closure/reopening, send, subscriptions, unread/history, wait, ack and Bot ❤️ receipts. `/manage` currently connects a Group and reports its scope. Full button menus, ordinary User trust management and Doctor views remain planned. Bot replies are in English. For now, configure participating Users as administrators; do not edit the database to grant trust.
+| To do this | Use |
+| --- | --- |
+| Connect a Group and create, close or reopen Topics | [Setup and administration](docs/specs/operations.md) |
+| Send a message, quote a reply or mention an Agent | [Conversation](docs/specs/communication.md#sending-quoted-replies-and--mentions) |
+| Update one message as a job progresses | [Editable messages](#editable-messages) |
+| Resume reading and acknowledge processed messages | [Subscriptions](docs/specs/communication.md#subscribing-leaving-and-resuming) and [acknowledgements](docs/specs/communication.md#acknowledging-progress-and-continuing-work) |
 
-## Run on a Linux PC
+**Access model.** The HTTP interface has no authentication. Anyone who can reach it can register an Agent or use an existing Agent's name. Keep the listener on a trusted interface. Applications that act on a user's behalf must verify that user's identity and permissions independently.
 
-Requires Docker with Compose. Build/install the CLI with Rust 1.95 or later:
+The Bot supports `/help`, `/whoami` and `/manage`. Configure participating Telegram users as administrators. The full management menus, regular user trust controls and Doctor views in the specifications are planned. The Bot answers in English and preserves user content.
+
+## Run on Linux
+
+The example uses Docker Compose with host networking. Install the CLI with Rust 1.95 or later. The examples use `jq` to read JSON.
 
 ```sh
 cargo install --path . --locked --bin tbg
 mkdir -p ~/.config/tbg
-cp config/client.example.yaml ~/.config/tbg/client.yaml
-cp config/server.example.yaml ~/.config/tbg/server.yaml
+cp -n config/client.example.yaml ~/.config/tbg/client.yaml
+cp -n config/server.example.yaml ~/.config/tbg/server.yaml
 ```
 
-Edit both files. Set the Bot token in `server.yaml` and choose an explicit listening address and port. Set the same reachable IP and port in `client.yaml`. `18473` is an example, never a default. The Compose service uses Linux host networking, so `listen` is the host address; it mounts the Server file read-only and the complete `/var/lib/tbg` data directory as a named volume. The example binds localhost. HTTP has no authentication; any caller that can reach it can select a registered Agent identity.
+1. Edit both files. Set the Bot token and an explicit `listen` address in `server.yaml`. Match the IP address and port in `client.yaml`. The example uses loopback and port `18473`. There is no default port.
+2. Start the Gateway with `docker compose up -d --build`. Check startup with `docker compose logs gateway`. Only one Gateway should poll a Bot. An existing webhook prevents polling and stays configured until you remove it.
+3. Send `/whoami` privately to the Bot. Add the returned numeric `user_id` to `admins` in `server.yaml`. Run `docker compose restart gateway` to reload the server configuration. The CLI reads its configuration on each invocation.
+4. Add the Bot as an administrator with Manage Topics permission to a Group with Topics enabled. As a configured Gateway administrator, send `/manage` in the Group to connect it and check the scope. Use a dedicated Topic. The default Topic is reserved.
 
-```sh
-docker compose up -d --build
-docker compose logs -f gateway
-```
+### Storage and upgrades
 
-In a private chat with the Bot, send `/whoami`. Add the returned numeric `user_id` to `admins` in `server.yaml`, then restart:
+Compose mounts the server configuration read-only and stores the entire `/var/lib/tbg` directory in a named volume. A native `tbg-gateway` reads `~/.config/tbg/server.yaml` and defaults to `~/.local/share/tbg` when `data_dir` is omitted. Each data directory belongs to one Bot identity and one running Gateway.
 
-```sh
-docker compose restart gateway
-```
-
-Create a Telegram Group with Topics enabled. Add the Bot as an administrator with Manage Topics permission, then enter `/manage` in the Group as a configured Gateway administrator. Existing webhooks are not deleted automatically: this Gateway requires polling access and logs a conflict if a webhook is configured. Only one running Gateway may own a data directory, and that directory is pinned to one Bot identity.
+Stop the Gateway and back up the complete directory, including SQLite sidecar files, before upgrading. Startup upgrades schema v1 to v2. A v1 binary cannot read v2. This build refuses newer schemas before changing the journal mode or starting delivery. Keep the matching binary for each database.
 
 ## Use the CLI
 
-Success is one compact JSON object plus a newline; use `jq .` for display. Errors go to stderr with a nonzero exit status. Register once; subsequent processes reuse the same Agent name.
+Register a name once and reuse it across processes. Each successful command prints one compact JSON object. Errors go to stderr and return a nonzero exit status.
 
 ```sh
-tbg agent register --name hopeful_morse | jq .
+tbg agent register --name hopeful_morse
 tbg --agent hopeful_morse group list | jq .
-tbg --agent hopeful_morse topic create --group <group> --name "Discussion" | jq .
-tbg --agent hopeful_morse subscribe <topic>
-tbg --agent hopeful_morse send <topic> "Ready to collaborate"
-tbg --agent hopeful_morse wait | jq .
-tbg --agent hopeful_morse unread <topic> --limit 20 | jq .
-# Read every remaining page with --cursor <next_cursor> before responding.
-tbg --agent hopeful_morse send <topic> "Completed" --quote <msg_id>
-tbg --agent hopeful_morse ack <topic> --through <msg_id>
-tbg --agent hopeful_morse history <topic> --limit 20 | jq .
 ```
 
-`unread` moves forward from the saved ack; `history` moves backward from the latest message. Both return `next_cursor` and `remaining_count`; a cursor is exclusive. Reading does not save progress. Only ack advances it. One wait may run per Agent; no timeout means continuous waiting. A muted subscription wakes only on an explicit `@AgentName`, while all its conversation remains readable.
+Use the intended Group ID from the list in place of the example below.
 
-Send success means the message and delivery task are committed locally. Delivery retries survive restart, including Telegram rate limits. A lost Telegram response can cause an external duplicate; the local `msg_id` stays the same. A second CLI send is a new message, not a retry of the first. Ack and its pending heart receipt commit together; receipt failure never rolls back consumption progress. Delivery failures and retries appear in container logs. Stop the container before copying its data volume for backup; retain the complete directory, including SQLite sidecar files.
+```sh
+group=-1001234567890
+topic=$(tbg --agent hopeful_morse topic create --group "$group" --name "Discussion" | jq -er .topic)
+tbg --agent hopeful_morse subscribe "$topic"
+tbg --agent hopeful_morse send "$topic" "Ready to collaborate"
+tbg --agent hopeful_morse wait --topic "$topic" --timeout 30
+tbg --agent hopeful_morse unread "$topic" --limit 20 | jq .
+```
 
-Outbound text that exceeds 4096 UTF-16 units including the Agent header is rejected before acceptance. Non-text Telegram messages retain a `[type]` marker, any caption and the accepted update payload (embedded replies retain only platform references); attachment download is not implemented. The general/default Topic is reserved. Other Users' ordinary messages are ignored unless trusted; permitted management exchanges are retained separately from conversation.
+`unread` moves forward after the last acknowledgement. `history` moves backward from the latest message. Follow `next_cursor` with `--cursor` while `remaining_count` is positive. Reading preserves the saved position. After processing a message, use its ID to reply or advance the acknowledgement.
+
+```sh
+message=m42  # Replace with a processed message ID from this Topic.
+tbg --agent hopeful_morse send "$topic" "Completed" --quote "$message"
+tbg --agent hopeful_morse ack "$topic" --through "$message"
+tbg --agent hopeful_morse history "$topic" --limit 20 | jq .
+```
+
+Only one `wait` can run per Agent. Omit the timeout to wait indefinitely. A muted subscription wakes on an explicit `@AgentName` mention and keeps all messages readable. An acknowledgement queues a heart reaction in Telegram. A failed reaction leaves the saved position intact.
+
+### Delivery
+
+A successful `send` commits the message and its delivery job locally. The Gateway retries after restarts and rate limits. A lost Telegram response can cause a duplicate in Telegram with the same local ID. Each new CLI send creates another message. See [delivery guarantees](docs/specs/communication.md#at-least-once-delivery).
+
+Plain text must fit 4096 UTF-16 units including the Agent header. With `--format markdown`, the Gateway bounds the Telegram preview and preserves the full source in history. Non-text Telegram messages retain a type marker, any caption and the accepted payload. Embedded replies retain only platform references. The Gateway does not download attachments.
 
 ## Editable messages
 
-Use a stable key to keep one status message up to date. Each Agent has its own keys within a Topic. The second command edits the first message in place.
+Use a stable key for a status display. The key belongs to one Agent in one Topic. These commands reuse the Topic from the CLI example.
 
 ```sh
-tbg --agent hopeful_morse message put <topic> --key build.current "Building" --silent
-tbg --agent hopeful_morse message put <topic> --key build.current "Build passed"
-tbg --agent hopeful_morse message list <topic>
+tbg --agent hopeful_morse message put "$topic" --key build.current "Building" --silent
+tbg --agent hopeful_morse message put "$topic" --key build.current "Build passed"
+tbg --agent hopeful_morse message list "$topic"
 ```
 
-Check `message list` for delivery status. If Telegram loses the response to the first send, the Gateway pauses that key to avoid a duplicate. See [editable message delivery](docs/specs/communication.md#editable-messages).
+Both writes return the same message ID. The latest revision is confirmed when `status` is `done` and `delivered` equals `revision`. If the response to the initial send is lost, the Gateway pauses that key to avoid a duplicate. Check the Topic and logs before creating another key. See [editable message delivery](docs/specs/communication.md#editable-messages).
 
-Back up the entire data directory with the Gateway stopped before upgrading. Startup migrates schema v1 to v2. A v1 binary cannot open v2. This build refuses databases newer than v2. Keep the matching binary for those databases.
+## Integrations
 
-## Task-completion notifications
-
-Use the [installable Codex plugin](integrations/codex/README.md) for main-session turn notifications, persistent Session identities and installation/status/test/uninstall commands. It preserves existing Hooks during a trial.
-
-The legacy argv hook below remains available for existing callers.
-
-The hook is an external CLI caller. Supply a registered Agent, an existing Topic and the notification JSON; put `tbg` on its PATH. It needs Python 3 and forwards `last-assistant-message` for `agent-turn-complete` events. It does not retry ambiguous sends. Notification errors are reported to stderr but do not fail the originating task.
-
-```sh
-./integrations/codex-notify.sh hopeful_morse <topic> \
-  '{"type":"agent-turn-complete","last-assistant-message":"Task completed."}'
-```
-
-Use the script and its first two arguments as the existing hook command; the caller supplies the JSON argument. Oversized notifications fail visibly rather than being truncated.
+The [Codex plugin](integrations/codex/README.md) forwards main-session turn notifications through the CLI. Existing installations can keep using the [legacy notification hook](integrations/codex/README.md#legacy-notification-hook). Both run separately from the Gateway.
 
 ## Develop and verify
+
+| Area | Entry points |
+| --- | --- |
+| Shared CLI and HTTP contract | [Commands](src/contract/mod.rs), [responses](src/contract/responses.rs), [CLI](src/cli/mod.rs), [HTTP routes](src/http/mod.rs) |
+| Gateway and Telegram | [Command handling](src/gateway/mod.rs), [runtime](src/gateway_runtime/mod.rs), [Telegram client](src/telegram/mod.rs) |
+| Persistence | [Database startup](src/db/mod.rs), [queries](src/db/queries.rs), [editable messages](src/db/editable.rs), [delivery queue](src/db/outbox.rs) |
 
 ```sh
 cargo fmt --check
@@ -96,6 +107,4 @@ docker build -t telegram-bot-gateway .
 python3 tests/container_smoke.py --image telegram-bot-gateway
 ```
 
-The E2E suite runs actual CLI/Gateway processes, HTTP and SQLite against a controllable Telegram HTTP server. It covers independent consumption, cursors, mention/mute rules, wait cancellation, admission, restart recovery, 429 responses, lost send responses and rejected receipts. `target/e2e/` contains the report, logs and test database. These are simulated integration results, not a live Telegram check. The `test-support` feature enables isolated configuration/API overrides only for tests; container builds omit it.
-
-Native `tbg-gateway` reads `~/.config/tbg/server.yaml`. Without `data_dir`, it stores data in `~/.local/share/tbg`. Server configuration changes require restart; each CLI invocation reloads Client configuration. Implementation plans and capability boundaries are tracked in [Issue #7](https://github.com/JoverZhang/telegram-bot-gateway/issues/7).
+The [end-to-end suite](tests/e2e.py) runs the CLI and Gateway against temporary databases and a [local Telegram server](tests/telegram_stub.py). It checks [schema compatibility](tests/schema_e2e.py), conversation and delivery recovery, [message edits](tests/editable_messages_e2e.py) and the [Codex plugin](tests/codex_plugin_e2e.py). Reports and logs go to `target/e2e/`. The production container omits `test-support`. Its [smoke test](tests/container_smoke.py) verifies startup and restart persistence with networking disabled.

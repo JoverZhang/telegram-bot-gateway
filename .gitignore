@@ -2,3 +2,10 @@
 *.sqlite*
 *.log
 __pycache__/
+
+# Local credentials and connection settings
+/.env
+/.env.*
+!/.env.example
+/config/client.yaml
+/config/server.yaml

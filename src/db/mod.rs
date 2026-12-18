@@ -1,14 +1,23 @@
+mod editable;
+mod outbox;
 mod queries;
+
 use crate::model::{Error, Result};
-pub(crate) use queries::Tx;
 use rusqlite::Connection;
 use tokio::sync::{mpsc, oneshot, watch};
+
+pub(crate) struct Tx<'a> {
+    c: &'a Connection,
+}
+
 type Work = Box<dyn FnOnce(&mut Connection) + Send>;
+
 #[derive(Clone)]
 pub(crate) struct Database {
     sender: mpsc::Sender<Work>,
     pub changes: watch::Sender<u64>,
 }
+
 impl Database {
     pub fn open(path: &std::path::Path) -> Result<Self> {
         let mut conn = Connection::open(path)?;
@@ -32,22 +41,8 @@ impl Database {
             t.execute_batch(include_str!("../../migrations/0002_keyed_messages.sql"))?;
             t.commit()?;
         }
-        // A crash during an initial Telegram send may have lost its response.
-        // An edit is safe to replay because it has a known Telegram message ID.
-        conn.execute(
-            "UPDATE outbox SET status='uncertain',error='interrupted initial publish'
-             WHERE status='inflight' AND kind='publish' AND NOT EXISTS
-             (SELECT 1 FROM telegram_messages t WHERE t.message=outbox.message)",
-            [],
-        )?;
-        conn.execute(
-            "UPDATE outbox SET status='pending' WHERE status='inflight'",
-            [],
-        )?;
-        conn.execute(
-            "UPDATE outbox SET next_attempt=0 WHERE status='blocked'",
-            [],
-        )?;
+        outbox::recover(&conn)?;
+
         let (sender, mut receiver) = mpsc::channel::<Work>(128);
         let (changes, _) = watch::channel(0);
         std::thread::Builder::new()
@@ -79,7 +74,7 @@ impl Database {
                     } else {
                         rusqlite::TransactionBehavior::Deferred
                     })?;
-                    let v = f(&Tx::new(&t))?;
+                    let v = f(&Tx { c: &t })?;
                     t.commit()?;
                     Ok(v)
                 })();

@@ -1,110 +1,27 @@
 #!/usr/bin/env python3
 """Real processes/HTTP/SQLite; run after cargo build --features test-support."""
 
-import collections, http.server, json, os, pathlib, socket, sqlite3, subprocess, tempfile, threading, time, urllib.request, urllib.error
+import http.server
+import json
+import os
+import pathlib
+import socket
+import sqlite3
+import subprocess
+import tempfile
+import threading
+import time
+import urllib.error
+import urllib.request
+
+from codex_plugin_e2e import run as verify_codex_plugin
+from editable_messages_e2e import run as verify_edits
+from schema_e2e import run as verify_schema
+from telegram_stub import Telegram
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 REPORT = ROOT / "target/e2e"
 REPORT.mkdir(parents=True, exist_ok=True)
-
-
-class Telegram(http.server.BaseHTTPRequestHandler):
-    lock = threading.Lock()
-    updates = []
-    calls = []
-    sends = []
-    reactions = []
-    faults = collections.deque()
-    mid = 100
-    tid = 10
-    held = threading.Event()
-    resume = threading.Event()
-
-    def log_message(self, *args):
-        pass
-
-    def do_POST(self):
-        body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
-        method = self.path.rsplit("/", 1)[-1]
-        with self.lock:
-            self.calls.append((method, body))
-            result = True
-            status = 200
-            envelope = None
-            if method == "getMe":
-                result = {"id": 999, "is_bot": True, "username": "gateway_test_bot"}
-            elif method == "getUpdates":
-                Telegram.updates = [
-                    u for u in self.updates if u["update_id"] >= body.get("offset", 0)
-                ]
-                result = list(Telegram.updates)
-            elif method == "getWebhookInfo":
-                result = {"url": ""}
-            elif method == "getChat":
-                result = {
-                    "id": body["chat_id"],
-                    "title": "Test group",
-                    "type": "supergroup",
-                    "is_forum": True,
-                }
-            elif method == "getChatMember":
-                result = {"status": "administrator", "can_manage_topics": True}
-            elif method == "createForumTopic":
-                Telegram.tid += 1
-                result = {"message_thread_id": self.tid, "name": body["name"]}
-                if getattr(Telegram, "lose_create_response", False):
-                    self.close_connection = True
-                    return
-            elif method == "sendMessage":
-                mode = self.faults.popleft() if self.faults else None
-                if mode == "retry":
-                    status = 429
-                    envelope = {
-                        "ok": False,
-                        "error_code": 429,
-                        "parameters": {"retry_after": 1},
-                        "description": "rate limited",
-                    }
-                elif mode == "blocked":
-                    status = 403
-                    envelope = {
-                        "ok": False,
-                        "error_code": 403,
-                        "description": "forbidden",
-                    }
-                if envelope is None:
-                    Telegram.mid += 1
-                    self.sends.append(body)
-                    result = {
-                        "message_id": self.mid,
-                        "date": int(time.time()),
-                        "chat": {"id": body["chat_id"]},
-                    }
-                    if mode == "hold":
-                        self.held.set()
-                        assert self.resume.wait(8)
-                    if mode == "lost":
-                        self.close_connection = True
-                        return
-            elif method == "setMessageReaction":
-                if getattr(Telegram, "reject_reactions", False):
-                    status = 403
-                    envelope = {
-                        "ok": False,
-                        "error_code": 403,
-                        "description": "reactions disabled",
-                    }
-                else:
-                    self.reactions.append(body)
-            data = json.dumps(envelope or {"ok": True, "result": result}).encode()
-        self.send_response(status)
-        self.send_header("Content-Type", "application/json")
-        self.send_header("Content-Length", str(len(data)))
-        self.end_headers()
-        try:
-            self.wfile.write(data)
-        except (BrokenPipeError, ConnectionResetError):
-            pass
 
 
 def eventually(fn, timeout=12):
@@ -141,6 +58,8 @@ def main():
         )
         env = dict(
             os.environ,
+            # A binary built without test support must never read the user configuration.
+            HOME=str(tmp),
             TBG_TEST_CONFIG_DIR=str(cfg),
             TBG_TEST_TELEGRAM_URL=f"http://127.0.0.1:{stub.server_port}",
         )
@@ -210,6 +129,7 @@ def main():
                 Telegram.updates.append({"update_id": uid, kind: msg})
 
         try:
+            results.extend(verify_schema(ROOT, data, env, Telegram, start, stop, cli))
             start()
             update(0, 1000, "/whoami")
             eventually(
@@ -676,13 +596,12 @@ def main():
             results.append(
                 "empty startup polls preserve reset offset; slash-prefixed conversation is retained"
             )
-            from editable_messages_e2e import run as verify_edits
             results.extend(verify_edits(api, cli, topic, Telegram, eventually, stop, start))
-            from codex_plugin_e2e import run as verify_codex_plugin
             results.extend(verify_codex_plugin(ROOT, tmp, env, topic, api, Telegram, eventually, REPORT))
         finally:
             stop()
             stub.shutdown()
+            stub.server_close()
             logs.close()
             if (data / "gateway.sqlite").exists():
                 with (

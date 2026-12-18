@@ -71,3 +71,14 @@ python3 tests/e2e.py
 ```
 
 The suite exercises the adapter, real CLI, Gateway, SQLite and a Telegram test server. With `codex` on PATH it also installs, reinstalls and removes the real plugin in an isolated Codex configuration. Without Codex, that portion is explicitly reported as untested. Artifacts: `target/e2e/codex-plugin.json` and `codex-notifications.jsonl`. These checks do not launch a model or prove actual Codex Stop dispatch.
+
+## Legacy notification hook
+
+Existing callers can invoke [codex-notify.sh](../codex-notify.sh) with a registered Agent and an open Topic. The script needs Python 3 and `tbg` on PATH. The caller supplies the final JSON argument. From the repository root, use the following example with your own Topic ID.
+
+```sh
+./integrations/codex-notify.sh hopeful_morse t100_7 \
+  '{"type":"agent-turn-complete","last-assistant-message":"Task completed."}'
+```
+
+The script forwards `last-assistant-message` as plain text for `agent-turn-complete` events. Oversized messages fail visibly. Notification errors go to stderr and leave the originating task's exit status unaffected. The hook does not retry ambiguous sends.
